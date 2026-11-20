@@ -1,7 +1,8 @@
-import { Button, Descriptions, Drawer, Popconfirm, Space, Table, Tag, Typography } from 'antd';
+import { Button, Descriptions, Drawer, Input, Modal, Popconfirm, Space, Table, Tag, Typography, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { apiClient } from '../../shared/api/client';
+import { useAuthStore } from '../../shared/auth/authStore';
 import { AppSettingText, PLATFORM_LABEL, PlatformTag } from '../user/ApplicationListPage';
 
 const KEY_STATUS: Record<string, [string, string]> = { ACTIVE: ['사용 중', 'green'], SUSPENDED: ['정지', 'orange'], REVOKED: ['폐기', 'red'] };
@@ -13,6 +14,9 @@ const limit = (v: number) => (v > 0 ? Number(v).toLocaleString() : '무제한');
 export function AdminApiKeysPage() {
   const queryClient = useQueryClient();
   const [detail, setDetail] = useState<Record<string, any> | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Record<string, any> | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const canPermanentlyDelete = useAuthStore((s) => s.principal?.role === 'SUPER_ADMIN');
   const { data, isLoading } = useQuery({
     queryKey: ['admin-api-keys'],
     queryFn: async () => (await apiClient.get('/admin/api-keys')).data,
@@ -20,6 +24,11 @@ export function AdminApiKeysPage() {
   const done = () => queryClient.invalidateQueries({ queryKey: ['admin-api-keys'] });
   const suspend = useMutation({ mutationFn: (id: string) => apiClient.post(`/admin/api-keys/${id}/suspend`), onSuccess: done });
   const revoke = useMutation({ mutationFn: (id: string) => apiClient.post(`/admin/api-keys/${id}/revoke`), onSuccess: done });
+  const permanentlyDelete = useMutation({
+    mutationFn: (id: string) => apiClient.delete(`/admin/api-keys/${id}`),
+    onSuccess: () => { setDeleteTarget(null); setDeleteConfirmation(''); setDetail(null); message.success('폐기된 키를 영구 삭제했습니다.'); void done(); },
+    onError: (e: any) => message.error(e?.response?.data?.message ?? e?.message ?? '키를 삭제하지 못했습니다.'),
+  });
 
   const d = detail;
   return (
@@ -55,11 +64,19 @@ export function AdminApiKeysPage() {
                 <Popconfirm title="폐기하면 되돌릴 수 없습니다. 폐기할까요?" okText="폐기" cancelText="취소" onConfirm={() => revoke.mutate(r.id)} disabled={r.status === 'REVOKED'}>
                   <Button size="small" danger disabled={r.status === 'REVOKED'}>폐기</Button>
                 </Popconfirm>
+                {canPermanentlyDelete && r.status === 'REVOKED' && <Button size="small" danger onClick={() => { setDeleteTarget(r); setDeleteConfirmation(''); }}>영구 삭제</Button>}
               </Space>
             ),
           },
         ]}
       />
+      <Modal open={!!deleteTarget} title="폐기된 API Key 영구 삭제" okText="영구 삭제" okButtonProps={{ danger: true, disabled: deleteConfirmation !== deleteTarget?.keyPrefix, loading: permanentlyDelete.isPending }}
+        onOk={() => { if (deleteTarget) permanentlyDelete.mutate(deleteTarget.id); }} onCancel={() => { if (!permanentlyDelete.isPending) { setDeleteTarget(null); setDeleteConfirmation(''); } }}>
+        <Typography.Paragraph>이 키는 사용자 목록에서도 사라집니다. 이 키에 연결된 인증 요청·이벤트·세션 이력도 영구 삭제됩니다. 다른 키와 앱 신청은 유지되며 삭제 감사 기록은 남습니다.</Typography.Paragraph>
+        <Typography.Paragraph type="danger">복구할 수 없습니다. 진행 중인 인증이 있으면 서버가 삭제를 거부합니다.</Typography.Paragraph>
+        <Typography.Paragraph>확인을 위해 키 앞자리 <Typography.Text code>{deleteTarget?.keyPrefix}</Typography.Text>를 입력하세요.</Typography.Paragraph>
+        <Input aria-label="삭제할 키 앞자리" autoComplete="off" value={deleteConfirmation} onChange={(e) => setDeleteConfirmation(e.target.value)} />
+      </Modal>
       <Drawer open={!!d} onClose={() => setDetail(null)} width={760} title={d ? `API Key 상세 · ${d.application?.serviceName ?? ''}` : ''}>
         {d && (
           <Space direction="vertical" size="large" style={{ width: '100%' }}>

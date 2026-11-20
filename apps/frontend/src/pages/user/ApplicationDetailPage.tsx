@@ -1,4 +1,4 @@
-import { Button, Card, Descriptions, Input, InputNumber, Select, Space, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Descriptions, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -54,6 +54,30 @@ function AppSettings({ app, defaults }: { app: Record<string, any>; defaults?: R
   );
 }
 
+function ServiceNameEditor({ id, name }: { id: string; name: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState(name);
+  const save = useMutation({
+    mutationFn: async () => (await apiClient.patch(`/applications/${id}/service-name`, { serviceName: value.trim() })).data,
+    onSuccess: () => {
+      message.success('서비스명을 수정했습니다.');
+      setOpen(false);
+      void qc.invalidateQueries({ queryKey: ['application', id] });
+      void qc.invalidateQueries({ queryKey: ['applications'] });
+    },
+    onError: (e) => message.error((e as Error).message),
+  });
+  return <>
+    <Button size="small" onClick={() => { setValue(name); setOpen(true); }}>서비스명 수정</Button>
+    <Modal open={open} title="서비스명 수정" okText="저장" okButtonProps={{ disabled: !value.trim() || value.trim() === name, loading: save.isPending }}
+      onOk={() => save.mutate()} onCancel={() => setOpen(false)}>
+      <Typography.Paragraph type="secondary">신청 목록에 표시할 서비스명입니다. ARS 안내 이름은 아래 앱 설정에서 따로 바꿀 수 있습니다.</Typography.Paragraph>
+      <Input aria-label="서비스명" value={value} onChange={(e) => setValue(e.target.value)} maxLength={80} showCount />
+    </Modal>
+  </>;
+}
+
 export function ApplicationDetailPage() {
   const { id } = useParams();
   const { data } = useQuery({ queryKey: ['application', id], queryFn: async () => (await apiClient.get(`/applications/${id}`)).data, enabled: Boolean(id) });
@@ -61,7 +85,10 @@ export function ApplicationDetailPage() {
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
       <Card>
-        <Typography.Title level={3} style={{ marginTop: 0 }}>{data?.serviceName}</Typography.Title>
+        <Space align="center" wrap style={{ marginBottom: 12 }}>
+          <Typography.Title level={3} style={{ margin: 0 }}>{data?.serviceName}</Typography.Title>
+          {data?.id && <ServiceNameEditor id={data.id} name={data.serviceName} />}
+        </Space>
         <Descriptions bordered column={2} size="small">
           <Descriptions.Item label="상태"><Tag color={data?.status === 'APPROVED' ? 'green' : undefined}>{APPLICATION_STATUS[data?.status] ?? data?.status}</Tag></Descriptions.Item>
           <Descriptions.Item label="관리자 의견" span={2}>{data?.adminComment ?? '-'}</Descriptions.Item>

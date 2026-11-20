@@ -123,6 +123,20 @@ export class ApiApplicationsService {
     });
   }
 
+  /** Rename an owned service without recreating its approved apps or invalidating its API keys. */
+  async updateServiceName(userId: string, id: string, value: string) {
+    const serviceName = value.trim();
+    if (!serviceName) throw new BadRequestException('서비스명을 입력하세요.');
+    return this.prisma.$transaction(async (tx) => {
+      const application = await tx.apiApplication.findFirst({ where: { id, userId }, select: { serviceName: true } });
+      if (!application) throw new NotFoundException('Application not found');
+      const updated = await tx.apiApplication.update({ where: { id }, data: { serviceName }, select: { id: true, serviceName: true } });
+      await tx.auditLog.create({ data: { actorType: 'USER', actorId: userId, action: 'APPLICATION_SERVICE_NAME_UPDATE',
+        targetType: 'API_APPLICATION', targetId: id, details: { before: application.serviceName, after: serviceName } } });
+      return updated;
+    });
+  }
+
   async submit(userId: string, id: string) {
     const application = await this.getOwned(userId, id);
     if (!['DRAFT', 'NEEDS_REVISION'].includes(application.status)) {

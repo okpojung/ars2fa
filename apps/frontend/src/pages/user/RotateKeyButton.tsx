@@ -78,7 +78,8 @@ export function RotateKeyButton({ id, viewable, viewsLeft, firstView }: { id: st
     <>
       {viewable === false
         ? <Button size="small" type="primary" loading={busy} onClick={() => askReplace(true)}>키 받기</Button>
-        : <Button size="small" type="primary" loading={busy} onClick={() => {
+        : <>
+          <Button size="small" type="primary" loading={busy} onClick={() => {
             if (firstView || viewsLeft !== 0) { void view(); return; }
             // 4th view: the key is replaced
             Modal.confirm({
@@ -86,7 +87,9 @@ export function RotateKeyButton({ id, viewable, viewsLeft, firstView }: { id: st
               content: '이번에 보면 새 키가 발급되고 이전 키는 바로 쓸 수 없게 됩니다. 운영 중인 서버의 키도 함께 바꿔야 합니다.',
               okText: '휴대폰 인증하고 새 키 받기', cancelText: '취소', onOk: () => { void view(); },
             });
-          }}>{firstView ? '키 보기 (처음)' : viewsLeft === 0 ? '키 보기 (새 키 발급)' : viewsLeft != null ? `키 보기 (남은 ${viewsLeft}회)` : '키 보기'}</Button>}
+          }}>{firstView ? '키 보기 (처음)' : viewsLeft === 0 ? '키 보기 (새 키 발급)' : viewsLeft != null ? `키 보기 (남은 ${viewsLeft}회)` : '키 보기'}</Button>
+          <Button size="small" loading={busy} onClick={() => askReplace(false)}>키 재발급</Button>
+        </>}
       <Modal open={!!shown} title={shown?.replaced ? '새 API Key' : 'API Key'} onCancel={() => setShown(null)} width={640}
         footer={<>
           {!shown?.replaced && <Button type="link" danger style={{ float: 'left' }} onClick={() => { setShown(null); askReplace(false); }}>유출이 의심되면 새 키로 바꾸기</Button>}

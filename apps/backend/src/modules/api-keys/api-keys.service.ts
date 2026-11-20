@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ApiKeyStatus } from '@prisma/client';
 import { RedisService } from '../../common/redis.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -93,6 +93,31 @@ export class ApiKeysService {
       },
     });
     return updated;
+  }
+
+  /** Hard-delete a revoked key and its key-bound authentication history. Keep independent provider records and audit logs. */
+  async permanentlyDelete(id: string, adminId: string) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const key = await tx.apiKey.findUnique({ where: { id }, select: { id: true, keyHash: true, keyPrefix: true, applicationId: true, status: true } });
+      if (!key) throw new NotFoundException('API Key not found');
+      if (key.status !== 'REVOKED') throw new ConflictException('폐기된 API Key만 영구 삭제할 수 있습니다.');
+      const active = await tx.arsSession.count({ where: { apiKeyId: id, status: { in: ['PENDING', 'CALL_CONFIRMED'] } } });
+      if (active) throw new ConflictException('진행 중인 인증이 있어 삭제할 수 없습니다. 인증이 끝난 뒤 다시 시도하세요.');
+      const requests = await tx.authRequest.findMany({ where: { apiKeyId: id }, select: { id: true } });
+      const events = await tx.authEvent.deleteMany({ where: { OR: [
+        { apiKeyId: id }, { authRequestId: { in: requests.map((r) => r.id) } },
+      ] } });
+      const challenges = await tx.integrityChallenge.deleteMany({ where: { apiKeyId: id } });
+      const authRequests = await tx.authRequest.deleteMany({ where: { apiKeyId: id } });
+      const sessions = await tx.arsSession.deleteMany({ where: { apiKeyId: id } });
+      await tx.apiKey.delete({ where: { id } });
+      const deletedCounts = { events: events.count, challenges: challenges.count, authRequests: authRequests.count, sessions: sessions.count };
+      await tx.auditLog.create({ data: { actorType: 'ADMIN', actorId: adminId, action: 'API_KEY_PERMANENT_DELETE', targetType: 'API_KEY', targetId: id,
+        details: { keyPrefix: key.keyPrefix, applicationId: key.applicationId, deletedCounts } } });
+      return { id, keyHash: key.keyHash, deletedCounts };
+    });
+    await this.redis.del(`api-key:${result.keyHash}`).catch(() => undefined);
+    return { id: result.id, deleted: true, deletedCounts: result.deletedCounts };
   }
 
   async updateLimits(

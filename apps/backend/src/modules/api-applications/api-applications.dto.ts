@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -93,3 +94,10 @@ export class CreateApplicationDto {
 }
 
 export class UpdateApplicationDto extends CreateApplicationDto {}
+
+export class UpdateServiceNameDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80)
+  serviceName!: string;
+}
