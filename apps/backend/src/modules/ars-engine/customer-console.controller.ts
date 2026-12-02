@@ -11,6 +11,7 @@ import { parseOrigins, WidgetService } from './widget.service';
 import { getClientIp } from '../../common/request.util';
 import { describeRequest } from './client-info.util';
 import { randomBytes } from 'crypto';
+import { Prisma } from '@prisma/client';
 
 export class TestPopupDto {
   @IsString() @MaxLength(40) appId!: string;
@@ -20,6 +21,10 @@ export class TestPopupDto {
 
 export class TestVerifyDto {
   @IsString() @Matches(/^ars_[A-Za-z0-9_-]{10,40}$/) session_id!: string;
+}
+
+export class WebSiteNameDto {
+  @IsString() @MaxLength(100) siteName!: string;
 }
 
 export class AppSettingsDto {
@@ -99,6 +104,33 @@ export class CustomerConsoleController {
     const u = await this.prisma.user.findUniqueOrThrow({ where: { id: this.userId(req) }, select: { arsSettings: true } });
     const s = await this.settings.forCustomer(u.arsSettings);
     return { confirmKeyRequired: s.confirmKeyRequired, callWindowSeconds: s.leaseSecondsApp, pcCallWindowSeconds: s.leaseSecondsPc, pcCodeSeconds: s.pcCodeSeconds, pcCodeDigits: s.pcCodeDigits };
+  }
+
+  /** Rename only the owned WEB app's label. Its site key, allowed origins, and API keys are untouched. */
+  @Patch('apps/:appId/site-name')
+  async renameWebSite(@Req() req: AuthenticatedRequest, @Param('appId') appId: string, @Body() dto: WebSiteNameDto) {
+    const userId = this.userId(req);
+    const siteName = dto.siteName.trim();
+    if (!siteName) throw new BadRequestException('WEB 사이트명을 입력하세요.');
+    return this.prisma.$transaction(async (tx) => {
+      const app = await tx.applicationApp.findFirst({ where: { id: appId, application: { userId } },
+        select: { id: true, platform: true, mobileAppName: true } });
+      if (!app) throw new NotFoundException('APP_NOT_FOUND');
+      if (app.platform !== 'WEB') throw new ForbiddenException('WEB_APP_ONLY');
+      if (app.mobileAppName === siteName) return { id: app.id, mobileAppName: siteName };
+      let updated: { id: string; mobileAppName: string };
+      try {
+        updated = await tx.applicationApp.update({ where: { id: app.id }, data: { mobileAppName: siteName },
+          select: { id: true, mobileAppName: true } });
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
+          throw new ConflictException('같은 신청에 동일한 WEB 사이트명이 이미 있습니다.');
+        throw e;
+      }
+      await tx.auditLog.create({ data: { actorType: 'USER', actorId: userId, action: 'WEB_SITE_NAME_UPDATE',
+        targetType: 'APPLICATION_APP', targetId: app.id, details: { before: app.mobileAppName, after: siteName } } });
+      return updated;
+    });
   }
 
   /** Per-app settings the customer controls: press-1 confirmation and the display name shown to end users. */

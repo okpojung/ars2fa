@@ -78,6 +78,30 @@ function ServiceNameEditor({ id, name }: { id: string; name: string }) {
   </>;
 }
 
+function WebSiteNameEditor({ app, applicationId }: { app: Record<string, any>; applicationId: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<string>(app.mobileAppName);
+  const save = useMutation({
+    mutationFn: async () => (await apiClient.patch(`/console/apps/${app.id}/site-name`, { siteName: value.trim() })).data,
+    onSuccess: () => {
+      message.success('WEB 사이트명을 수정했습니다. 기존 사이트 키는 그대로 사용할 수 있습니다.');
+      setOpen(false);
+      void qc.invalidateQueries({ queryKey: ['application', applicationId] });
+      void qc.invalidateQueries({ queryKey: ['applications'] });
+    },
+    onError: (e: any) => message.error(e?.response?.data?.message ?? e?.message ?? '사이트명을 수정하지 못했습니다.'),
+  });
+  return <>
+    <Button size="small" onClick={() => { setValue(app.mobileAppName); setOpen(true); }}>사이트명 수정</Button>
+    <Modal open={open} title="WEB 사이트명 수정" okText="저장" okButtonProps={{ disabled: !value.trim() || value.trim() === app.mobileAppName, loading: save.isPending }}
+      onOk={() => save.mutate()} onCancel={() => { if (!save.isPending) setOpen(false); }}>
+      <Typography.Paragraph type="secondary">목록에 보이는 WEB 사이트 이름만 바뀝니다. 사이트 키, API Key, 허용 사이트 주소는 변경되지 않습니다.</Typography.Paragraph>
+      <Input aria-label="WEB 사이트명" value={value} maxLength={100} showCount onChange={(e) => setValue(e.target.value)} />
+    </Modal>
+  </>;
+}
+
 export function ApplicationDetailPage() {
   const { id } = useParams();
   const { data } = useQuery({ queryKey: ['application', id], queryFn: async () => (await apiClient.get(`/applications/${id}`)).data, enabled: Boolean(id) });
@@ -97,7 +121,7 @@ export function ApplicationDetailPage() {
       <Card title="앱 설정">
         <Table<Record<string, any>> rowKey="id" pagination={false} dataSource={data?.apps ?? []}
           columns={[
-            { title: '앱', render: (_, a) => <><b>{a.mobileAppName}</b> <Tag>{a.platform}</Tag><br /><Typography.Text type="secondary">{a.packageName ?? a.bundleId ?? ''}</Typography.Text></> },
+            { title: '앱', render: (_, a) => <><Space size={6} wrap><b>{a.mobileAppName}</b><Tag>{a.platform}</Tag>{a.platform === 'WEB' && <WebSiteNameEditor app={a} applicationId={data.id} />}</Space><br /><Typography.Text type="secondary">{a.packageName ?? a.bundleId ?? ''}</Typography.Text></> },
             { title: '상태', dataIndex: 'status', render: (v) => <Tag color={v === 'APPROVED' ? 'green' : undefined}>{APPLICATION_STATUS[v] ?? v}</Tag> },
             { title: '앱 위조 방지', dataIndex: 'integrityPolicy', render: (v, a) => a.platform === 'WEB' ? '-' : ({ OFF: '사용 안 함', MONITOR: '기록만', ENFORCE: '차단' } as Record<string, string>)[v] ?? v },
             { title: '설정', render: (_, a) => <AppSettings app={a} defaults={defaults} /> },

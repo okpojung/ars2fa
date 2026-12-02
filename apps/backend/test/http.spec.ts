@@ -1,6 +1,7 @@
 import { AutoApproveService } from '../src/modules/admin/auto-approve.service';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { corsDelegate } from '../src/common/cors';
@@ -208,6 +209,47 @@ test('web widget: registered origin only, popup flow, one-time server verificati
   const other = await seedClient(prisma);
   await request(srv).post('/v1/widget/verify').set('Authorization', `Bearer ${other.key}`).send({ session_id: s.sessionId }).expect(404);
 });
+test('owned WEB site name can change without reissuing site key or API key', async () => {
+  const srv = app.getHttpServer();
+  await app.get(NumberPoolService).importInventory(numbers(10), LINES);
+  const c = await seedClient(prisma);
+  const application = await prisma.apiApplication.findUniqueOrThrow({ where: { id: c.app.applicationId } });
+  const jwt = app.get(JwtService);
+  const auth = { Authorization: `Bearer ${jwt.sign({ id: application.userId, email: 'owner@example.com', kind: 'user' })}` };
+  const otherAuth = { Authorization: `Bearer ${jwt.sign({ id: 'someone-else', email: 'other@example.com', kind: 'user' })}` };
+  const web = await prisma.applicationApp.create({ data: { applicationId: application.id, mobileAppName: 'wrong.example.com',
+    platform: 'WEB', status: 'APPROVED', integrityPolicy: 'OFF', allowedOrigins: 'https://correct.example.com', siteKey: 'pk_webrename0123456789' } });
+  await prisma.applicationApp.create({ data: { applicationId: application.id, mobileAppName: 'taken.example.com', platform: 'WEB', status: 'APPROVED' } });
+  const keyBefore = await prisma.apiKey.findFirstOrThrow({ where: { applicationId: application.id }, select: { id: true, keyHash: true } });
+  const url = `/api/console/apps/${web.id}/site-name`;
+  const start = () => request(srv).post('/v1/widget/sessions').set('Origin', 'https://correct.example.com')
+    .send({ site_key: web.siteKey, phone: '01097111104', purpose: '가입' });
+  const oldSession = await start().expect(200);
+  expect((await prisma.arsSession.findUniqueOrThrow({ where: { sessionId: oldSession.body.session_id } })).mobileAppName).toBe('wrong.example.com');
+
+  await request(srv).patch(url).send({ siteName: 'correct.example.com' }).expect(401);
+  await request(srv).patch(url).set(otherAuth).send({ siteName: 'correct.example.com' }).expect(404);
+  await request(srv).patch(`/api/console/apps/${c.app.id}/site-name`).set(auth).send({ siteName: 'not-web' }).expect(403);
+  await request(srv).patch(url).set(auth).send({ siteName: '   ' }).expect(400);
+  await request(srv).patch(url).set(auth).send({ siteName: 'x'.repeat(101) }).expect(400);
+  await request(srv).patch(url).set(auth).send({ siteName: 'taken.example.com' }).expect(409);
+  const renamed = await request(srv).patch(url).set(auth).send({ siteName: '  correct.example.com  ' }).expect(200);
+  expect(renamed.body).toEqual({ id: web.id, mobileAppName: 'correct.example.com' });
+  const after = await prisma.applicationApp.findUniqueOrThrow({ where: { id: web.id } });
+  expect(after).toMatchObject({ siteKey: web.siteKey, allowedOrigins: 'https://correct.example.com', status: 'APPROVED',
+    displayName: null, mobileAppName: 'correct.example.com', applicationId: application.id });
+  expect(await prisma.apiKey.findFirstOrThrow({ where: { applicationId: application.id }, select: { id: true, keyHash: true } })).toEqual(keyBefore);
+  const detail = await request(srv).get(`/api/applications/${application.id}`).set(auth).expect(200);
+  expect(detail.body.apps.find((a: { id: string }) => a.id === web.id)).toMatchObject({ mobileAppName: 'correct.example.com', siteKey: web.siteKey });
+  const newSession = await start().expect(200);
+  const createdSession = await prisma.arsSession.findUniqueOrThrow({ where: { sessionId: newSession.body.session_id } });
+  expect(createdSession).toMatchObject({ applicationAppId: web.id, mobileAppName: 'correct.example.com', displayName: 'correct.example.com' });
+  expect((await prisma.arsSession.findUniqueOrThrow({ where: { sessionId: oldSession.body.session_id } })).mobileAppName).toBe('wrong.example.com');
+  await request(srv).post('/v1/widget/sessions').set('Origin', 'https://wrong.example.com')
+    .send({ site_key: web.siteKey, phone: '01097111104' }).expect(403);
+  expect(await prisma.auditLog.count({ where: { action: 'WEB_SITE_NAME_UPDATE', targetId: web.id } })).toBe(1);
+});
+
 /** Runs the PBX side of a PC-mode call for a session: AuthLog -> connect -> code shown -> keyed in. */
 async function completePcCall(sessionId: string, phone: string, uid: string, rightCode = true) {
   const srv = app.getHttpServer();
