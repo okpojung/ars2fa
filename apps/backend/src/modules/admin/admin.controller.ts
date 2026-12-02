@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -90,6 +91,12 @@ export class AdminController {
   @Post('api-keys/:id/revoke')
   revokeKey(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
     return this.apiKeysService.changeStatus(id, 'REVOKED', request.user!.id);
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Delete('api-keys/:id')
+  permanentlyDeleteKey(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    return this.apiKeysService.permanentlyDelete(id, request.user!.id);
   }
 
   @Roles('KEY_MANAGER', 'SUPER_ADMIN')
