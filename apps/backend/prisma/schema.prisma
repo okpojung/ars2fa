@@ -409,6 +409,7 @@ model ArsSession {
   codeExpiresAt      DateTime?        // PC mode: deadline for keying in the code
   widgetToken        String?          @unique // web widget: one-time token of the popup page
   widgetOrigin       String?          // web widget: page origin the result is posted back to
+  widgetReturnUrl    String?          // web widget: page the phone returns to after a verified call (same origin)
   widgetConsumedAt   DateTime?        // web widget: result consumed by the customer server (one use)
   pcCodeSeconds      Int?             // PC mode: code entry time resolved at creation (customer setting or default)
   pcClient           Json?            // browser that started the authentication (ip, browser, os, ...)

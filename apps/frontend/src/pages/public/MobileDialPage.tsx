@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
-type DialInfo = { state: 'READY' | 'CONNECTED' | 'DONE' | 'EXPIRED' | 'CLOSED' | 'NOT_FOUND'; display_name?: string; expires_at?: string; tel?: string; server_time?: string };
+type DialInfo = { state: 'READY' | 'CONNECTED' | 'DONE' | 'EXPIRED' | 'CLOSED' | 'NOT_FOUND'; display_name?: string; expires_at?: string; tel?: string; server_time?: string; return_url?: string };
+
+/** Only an https page is ever navigated to (the server already pinned it to the widget's origin). */
+function safeReturnUrl(v?: string): string | null {
+  if (!v) return null;
+  try { return new URL(v).protocol === 'https:' ? v : null; } catch { return null; }
+}
+
+const RETURN_AFTER_MS = 2500;
 
 /**
  * Opened on the phone from the PC-mode QR code. Shows what this is and a call button; the 0507 number itself is
@@ -56,6 +64,19 @@ export function MobileDialPage() {
     return () => clearInterval(t);
   }, [info, offset]);
 
+  // verified call started from a web site that asked to get the phone back: short notice, then leave
+  const returnUrl = info?.state === 'DONE' ? safeReturnUrl(info.return_url) : null;
+  const [returnLeft, setReturnLeft] = useState<number | null>(null);
+  useEffect(() => {
+    if (!returnUrl) { setReturnLeft(null); return; }
+    const until = Date.now() + RETURN_AFTER_MS;
+    const tick = () => setReturnLeft(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    tick();
+    const t = setInterval(tick, 250);
+    const go = setTimeout(() => window.location.replace(returnUrl), RETURN_AFTER_MS);
+    return () => { clearInterval(t); clearTimeout(go); };
+  }, [returnUrl]);
+
   const ready = info?.state === 'READY' && (left ?? 1) > 0;
   const box: React.CSSProperties = { maxWidth: 480, margin: '0 auto', padding: '32px 20px', fontFamily: 'system-ui, -apple-system, "Malgun Gothic", sans-serif', color: '#1f1f1f' };
 
@@ -87,10 +108,17 @@ export function MobileDialPage() {
         {info && !ready && (
           <p style={{ fontSize: 17, lineHeight: 1.6, background: '#fff', borderRadius: 12, padding: 18 }}>
             {info.state === 'CONNECTED' ? '전화가 연결되었습니다. 컴퓨터 화면의 인증번호를 휴대폰 키패드로 눌러 주세요.'
+              : info.state === 'DONE' && returnUrl ? `인증이 완료되었습니다. 잠시 후 ${info.display_name ? `${info.display_name} 화면` : '요청한 사이트'}으로 돌아갑니다${returnLeft !== null ? ` (${returnLeft}초)` : ''}.`
               : info.state === 'DONE' ? '인증이 완료되었습니다. 이 화면을 닫아도 됩니다.'
               : info.state === 'NOT_FOUND' ? '잘못된 인증 화면 주소입니다.'
               : '인증 시간이 지났거나 이미 끝난 인증입니다. 컴퓨터에서 인증을 다시 시작해 주세요.'}
           </p>
+        )}
+        {returnUrl && (
+          <a href={returnUrl} style={{ display: 'block', textAlign: 'center', marginTop: 20, padding: '16px 0', borderRadius: 12,
+            background: '#1677ff', color: '#fff', fontSize: 19, fontWeight: 700, textDecoration: 'none' }}>
+            지금 돌아가기
+          </a>
         )}
       </div>
     </div>

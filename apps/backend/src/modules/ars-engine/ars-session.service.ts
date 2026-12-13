@@ -29,7 +29,9 @@ export type CreateSessionResult = {
   expires_at: string; expires_in: number; display_name: string; integrity: string; notice: string; server_time: string;
   confirm_key?: boolean; // APP: caller will be asked to press 1 after the notice
 };
-export type DialPageInfo = { state: 'READY' | 'CONNECTED' | 'DONE' | 'EXPIRED' | 'CLOSED' | 'NOT_FOUND'; display_name?: string; expires_at?: string; tel?: string; server_time?: string };
+export type DialPageInfo = { state: 'READY' | 'CONNECTED' | 'DONE' | 'EXPIRED' | 'CLOSED' | 'NOT_FOUND'; display_name?: string; expires_at?: string; tel?: string; server_time?: string;
+  /** web widget, after a verified call: the customer page the phone goes back to (same origin as the widget page) */
+  return_url?: string };
 
 export const FAIL_REASONS = [
   'hidden_caller', 'not_mobile', 'not_confirmed', 'no_authlog', 'no_session', 'multiple_calls',
@@ -215,7 +217,9 @@ export class ArsSessionService {
     if (!s) return { state: 'NOT_FOUND', server_time: new Date().toISOString() };
     const open = s.status === 'PENDING' && s.expiresAt.getTime() > this.now().getTime();
     const state: DialPageInfo['state'] = open ? 'READY' : s.status === 'CALL_CONFIRMED' ? 'CONNECTED' : s.status === 'VERIFIED' ? 'DONE' : s.status === 'PENDING' ? 'EXPIRED' : 'CLOSED';
-    return { state, display_name: s.displayName, expires_at: s.expiresAt.toISOString(), server_time: new Date().toISOString(), ...(open ? { tel: `tel:${this.dialString(s.vn)}` } : {}) };
+    return { state, display_name: s.displayName, expires_at: s.expiresAt.toISOString(), server_time: new Date().toISOString(), ...(open ? { tel: `tel:${this.dialString(s.vn)}` } : {}),
+      // only once the call is verified: the page leaves for the customer site, never while a call is still possible
+      ...(state === 'DONE' && s.widgetReturnUrl ? { return_url: s.widgetReturnUrl } : {}) };
   }
   private async find(client: VerifiedClient, sessionId: string) {
     const s = await this.prisma.arsSession.findUnique({ where: { sessionId } });
