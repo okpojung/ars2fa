@@ -12,6 +12,8 @@ export class WidgetStartDto {
   @IsOptional() @IsString() @Matches(/^\+?[0-9]{1,4}$/) country_code?: string;
   @IsString() @MaxLength(20) phone!: string;
   @IsOptional() @IsString() @MaxLength(40) purpose?: string;
+  /** Page the phone returns to after the call is verified. Must be https and on the same origin as this request. */
+  @IsOptional() @IsString() @MaxLength(500) return_url?: string;
 }
 
 export class WidgetVerifyDto {
@@ -31,7 +33,7 @@ export class WidgetController {
   @Post('v1/widget/sessions')
   @HttpCode(200)
   start(@Body() dto: WidgetStartDto, @Req() req: Request) {
-    return this.widget.start({ siteKey: dto.site_key, origin: req.header('origin'), ip: getClientIp(req), countryCode: dto.country_code, phone: dto.phone, purpose: dto.purpose, clientInfo: describeRequest(req) });
+    return this.widget.start({ siteKey: dto.site_key, origin: req.header('origin'), ip: getClientIp(req), countryCode: dto.country_code, phone: dto.phone, purpose: dto.purpose, returnUrl: dto.return_url, clientInfo: describeRequest(req) });
   }
 
   /** Customer server: confirms a widget result with the secret API key (Authorization: Bearer). */

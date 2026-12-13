@@ -28,6 +28,24 @@ export function normalizeOrigin(raw?: string | null): string | null {
   }
 }
 
+/**
+ * Return page for the phone after a verified call (2026-12-14): the customer page the user came from.
+ * Only https on exactly the registered origin that started the widget; nothing else is ever navigated to.
+ */
+export function normalizeReturnUrl(raw: string | undefined, origin: string): string | null | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.trim();
+  if (!v || v.length > 500) return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
+    if (normalizeOrigin(u.origin) !== origin) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function parseOrigins(list?: string | null): string[] {
   return (list ?? '').split(/[,\s]+/).map((s) => normalizeOrigin(s)).filter((s): s is string => !!s);
 }
@@ -46,7 +64,7 @@ export class WidgetService {
     private readonly settings: ArsSettingsService,
   ) {}
 
-  async start(input: { siteKey: string; origin?: string; ip?: string; countryCode?: string; phone: string; purpose?: string; clientInfo?: ClientInfo }) {
+  async start(input: { siteKey: string; origin?: string; ip?: string; countryCode?: string; phone: string; purpose?: string; returnUrl?: string; clientInfo?: ClientInfo }) {
     const origin = normalizeOrigin(input.origin);
     if (!origin) throw new ForbiddenException('ORIGIN_REQUIRED');
     const app = input.siteKey && /^pk_[A-Za-z0-9_-]{16,64}$/.test(input.siteKey)
@@ -57,15 +75,17 @@ export class WidgetService {
     if (!parseOrigins(app.allowedOrigins).includes(origin)) throw new ForbiddenException('ORIGIN_NOT_ALLOWED');
     const key = app.application.apiKeys.find((k) => k.status === 'ACTIVE' && (!k.expiresAt || k.expiresAt > new Date()));
     if (!key) throw new ForbiddenException('API_KEY_DISABLED');
+    const returnUrl = normalizeReturnUrl(input.returnUrl, origin);
+    if (returnUrl === null) throw new BadRequestException('INVALID_RETURN_URL');
 
-    return this.startForClient({ apiKeyId: key.id, app }, { origin, ip: input.ip, phone: input.phone, countryCode: input.countryCode, purpose: input.purpose, clientInfo: input.clientInfo });
+    return this.startForClient({ apiKeyId: key.id, app }, { origin, ip: input.ip, phone: input.phone, countryCode: input.countryCode, purpose: input.purpose, returnUrl, clientInfo: input.clientInfo });
   }
 
   /**
    * Starts a PC-mode authentication shown in the popup (/w/pc/<token>) for an already resolved client.
    * Used by the widget, the admin/customer live tests and the ARS2FA sign-up page.
    */
-  async startForClient(client: { apiKeyId: string; app: ApplicationApp }, input: { origin: string; ip?: string; phone: string; countryCode?: string; purpose?: string; clientInfo?: ClientInfo }) {
+  async startForClient(client: { apiKeyId: string; app: ApplicationApp }, input: { origin: string; ip?: string; phone: string; countryCode?: string; purpose?: string; returnUrl?: string; clientInfo?: ClientInfo }) {
     const key = await this.prisma.apiKey.findUniqueOrThrow({ where: { id: client.apiKeyId } });
     // abuse limits: per browser IP, per phone and per key, plus the key's monthly limit
     const minute = Math.floor(Date.now() / 60_000);
@@ -87,7 +107,7 @@ export class WidgetService {
 
     const created = await this.sessions.create(client, { mode: 'PC', expected_phone: phone, country_code: input.countryCode ?? '82', purpose: input.purpose });
     const widgetToken = randomBytes(18).toString('base64url');
-    await this.prisma.arsSession.update({ where: { sessionId: created.session_id }, data: { widgetToken, widgetOrigin: input.origin,
+    await this.prisma.arsSession.update({ where: { sessionId: created.session_id }, data: { widgetToken, widgetOrigin: input.origin, widgetReturnUrl: input.returnUrl ?? null,
       ...(input.clientInfo ? { pcClient: input.clientInfo as Prisma.InputJsonValue } : {}) } });
     await this.prisma.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } });
     const base = (process.env.PUBLIC_DIAL_BASE_URL ?? process.env.APP_URL ?? '').replace(/\/+$/, '');
