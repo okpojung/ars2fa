@@ -16,6 +16,7 @@ import {
 import {
   CreateApplicationDto,
   UpdateApplicationDto,
+  UpdateServiceNameDto,
 } from './api-applications.dto';
 import { ApiApplicationsService } from './api-applications.service';
 
@@ -50,6 +51,15 @@ export class ApiApplicationsController {
     @Body() dto: UpdateApplicationDto,
   ) {
     return this.applicationsService.update(request.user!.id, id, dto);
+  }
+
+  @Patch(':id/service-name')
+  updateServiceName(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: UpdateServiceNameDto,
+  ) {
+    return this.applicationsService.updateServiceName(request.user!.id, id, dto.serviceName);
   }
 
   @Post(':id/submit')
