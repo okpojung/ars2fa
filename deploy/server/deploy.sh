@@ -1,6 +1,6 @@
 #!/bin/bash
 # Deploys /opt/ars2fa/src.tar (+ web.tar): DB migrations, backend image/container, admin web.
-# Secrets: /opt/ars2fa/.env (app) and optional /opt/ars2fa/callmix.env (CALLMIX_ID/CALLMIX_PW), both 600 root.
+# Secrets: /opt/ars2fa/.env (app) and optional /opt/ars2fa/callmix.env (CALLMIX_API_KEY; old CALLMIX_ID/CALLMIX_PW), both 600 root.
 set -euo pipefail
 cd /opt/ars2fa
 rm -rf src && mkdir src && tar -xf src.tar -C src

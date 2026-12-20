@@ -40,7 +40,7 @@ export class ArsSweeper implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     if (process.env.ARS_SWEEPER === 'off') return;
-    this.log.log(`CallMix forwarding control ${this.carrier.enabled ? 'enabled' : 'DISABLED (no CALLMIX_ID/CALLMIX_PW): only STATIC numbers can be used'}`);
+    this.log.log(`CallMix forwarding control ${this.carrier.enabled ? `enabled (${this.carrier.authMode === 'API_KEY' ? 'X-API-KEY' : 'id/pw, refused by CallMix from 2027-01-13'})` : 'DISABLED (no CALLMIX_API_KEY or CALLMIX_ID/CALLMIX_PW): only STATIC numbers can be used'}`);
     await this.pool.reconcileLinks().catch(() => undefined);
     this.timer = setInterval(() => { void this.tick(); }, 2000);
     this.timer.unref();
