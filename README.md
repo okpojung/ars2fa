@@ -3,6 +3,8 @@
 ## 문서
 
 - [발신 ARS 인증 API 신청 사이트 설계문서](./설계문서/README.md)
+- [다른 앱에 휴대폰 번호 인증 적용하기: 가입 중·가입 후 가이드](./docs/integrations/phone-verification/README.md)
+- [다른 앱 개발 AI에 전달할 적용 프롬프트](./docs/integrations/phone-verification/PROMPT.md)
 
 ## MVP 코드 구조
 
