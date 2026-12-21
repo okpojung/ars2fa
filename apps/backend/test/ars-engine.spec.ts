@@ -622,4 +622,31 @@ describe('CallMix forwarding per lease', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  test('CallMix client with CALLMIX_API_KEY sends the key as X-API-KEY and never id/pw', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ resCd: 'SUCCESS', resMsg: '' }), { status: 200 }));
+    try {
+      // the key wins even while the old id/pw are still in the env (CallMix refuses id/pw from 2027-01-13)
+      const env = { CALLMIX_API_KEY: ' keyx ', CALLMIX_ID: 'idx', CALLMIX_PW: 'pwx', CALLMIX_GUARD_RN: '070-5190-1900' } as NodeJS.ProcessEnv;
+      expect(CarrierService.authMode(env)).toBe('API_KEY');
+      const c = CarrierService.fromEnv(env)!;
+      expect(await c({ vn: '050700952000', rn: '07051901950', link: true })).toEqual({ resCd: 'SUCCESS', resMsg: '' });
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://m.callmix.co.kr/cmxapi/vnMapping');
+      expect((init.headers as Record<string, string>)['X-API-KEY']).toBe('keyx');
+      const body = Object.fromEntries(new URLSearchParams(String(init.body)));
+      expect(body).not.toHaveProperty('id');
+      expect(body).not.toHaveProperty('pw');
+      expect(body).toMatchObject({ vn: '050700952000', rn: '07051901950', linkYn: 'y', colorRing: '0', callMent: '0' });
+      expect(String(init.body)).not.toContain('keyx');
+      // key alone is enough; old scheme sends no header
+      expect(CarrierService.fromEnv({ CALLMIX_API_KEY: 'keyx' } as NodeJS.ProcessEnv)).not.toBeNull();
+      expect(CarrierService.authMode({ CALLMIX_ID: 'idx', CALLMIX_PW: 'pwx' } as NodeJS.ProcessEnv)).toBe('ID_PW');
+      expect(CarrierService.authMode({ CALLMIX_API_KEY: '  ' } as NodeJS.ProcessEnv)).toBeNull();
+      await CarrierService.fromEnv({ CALLMIX_ID: 'idx', CALLMIX_PW: 'pwx' } as NodeJS.ProcessEnv)!({ vn: '050700952000', rn: '07051901950', link: false });
+      expect((fetchSpy.mock.calls[1] as [string, RequestInit])[1].headers as Record<string, string>).not.toHaveProperty('X-API-KEY');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
